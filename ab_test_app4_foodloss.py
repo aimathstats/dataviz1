@@ -18,12 +18,12 @@ import numpy as np
 # ============================================================
 BASE_DIR = Path(__file__).resolve().parent
 # ★★★★★ 授業中に変更するのはここ ★★★★★
-A_TITLE = '食品ロス削減に関する重要なお知らせ'
-A_MESSAGE = '食品廃棄量削減のため、消費期限間近の商品のご購入にご協力ください'
+A_TITLE = '食品ロス削減に関するお知らせ'
+A_MESSAGE = '食品廃棄量削減のため、対象商品を値引き販売しております。ご利用をお願いいたします。'
 
 # 学生が考えたB案に、この2行を書き換えてください。
-B_TITLE = 'おいしく食べて、ロス削減'
-B_MESSAGE = '今日の一品で、おいしい総菜を救いませんか。お財布にも、地球にもやさしい選択を'
+B_TITLE = 'おいしく食べて、食品ロス削減。'
+B_MESSAGE = '今日の一品で、まだおいしい総菜を救いませんか。お財布にも、地球にもやさしい選択を。'
 
 # 同じ文案で別の授業・実験を行う場合のみ番号を変更。
 EXPERIMENT_ID = 'pop01'
@@ -175,7 +175,7 @@ def show_results(df, teacher=False):
         st.info('まだ回答がありません。')
         return
 
-    summary = df.groupby('ad_type')['score'].agg(['count', 'mean', 'std']).reindex(['A', 'B'])
+    summary = df.groupby('ad_type')['score'].agg(['count', 'mean', 'std', 'var']).reindex(['A', 'B'])
     summary['count'] = summary['count'].fillna(0).astype(int)
     a_data = df[df['ad_type'] == 'A']['score']
     b_data = df[df['ad_type'] == 'B']['score']
@@ -186,7 +186,7 @@ def show_results(df, teacher=False):
     col3.metric('B群 平均', f'{b_data.mean():.2f}' if len(b_data) else '—')
     col4.metric('平均差 B−A', f'{diff:+.2f}' if pd.notna(diff) else '—')
     st.subheader('基本統計量')
-    st.dataframe(summary.round(3), use_container_width=True)
+    st.dataframe(summary.rename(columns={'count': '標本サイズ', 'mean': '標本平均', 'std': '標本標準偏差', 'var': '不偏分散'}).round(3), use_container_width=True)
 
     st.subheader('購入意欲の分布')
     col1, col2 = st.columns(2)
@@ -230,9 +230,15 @@ def show_results(df, teacher=False):
             st.write(f'{name}群：信頼区間の計算には2件以上の回答が必要です。')
 
     st.subheader('平均の差のt検定（小標本・等分散を仮定しない・両側）')
-    st.latex(r'H_0:\mu_A=\mu_B,\qquad H_1:\mu_A\ne\mu_B')
-    st.latex(r'T=\frac{\bar X_B-\bar X_A}{\sqrt{s_A^2/n_A+s_B^2/n_B}}')
-    st.caption('n：標本サイズ、X̄：標本平均、s²：不偏分散。独立2標本を想定し、帰無仮説の下でt分布を用いて近似します。')
+    st.latex(r'H_0:\ \mu_A=\mu_B,\qquad H_1:\ \mu_A\neq\mu_B')
+    st.write('検定統計量')
+    st.latex(r'T=\frac{\bar{X}_B-\bar{X}_A}{\sqrt{\frac{s_A^2}{n_A}+\frac{s_B^2}{n_B}}}')
+    st.caption('n は各群の標本サイズ、X̄ は標本平均、s² は不偏分散です。2群の母分散が等しいとは仮定しません。')
+    st.write('t分布の近似自由度')
+    st.latex(r'\nu=\frac{(s_A^2/n_A+s_B^2/n_B)^2}{\frac{(s_A^2/n_A)^2}{n_A-1}+\frac{(s_B^2/n_B)^2}{n_B-1}}')
+    st.latex(r'T\mid H_0\ \overset{\mathrm{approx.}}{\sim}\ t_\nu,\qquad p=2\{1-F_{t_\nu}(|t_{\mathrm{obs}}|)\}')
+    st.caption('F は近似自由度 ν のt分布の累積分布関数です。')
+    st.caption('独立2標本を前提とするt分布による近似検定です。今回の1～10点の離散データでは、小標本での近似精度に注意が必要です。')
     if len(a_data) >= 2 and len(b_data) >= 2:
         va = a_data.var(ddof=1) / len(a_data)
         vb = b_data.var(ddof=1) / len(b_data)
@@ -243,11 +249,15 @@ def show_results(df, teacher=False):
             half = t.ppf(0.975, df_t) * np.sqrt(se2)
             st.write(f'平均差（B−A）= {diff:+.2f} 点')
             st.write(f'平均差の95%信頼区間：[{diff-half:.2f}, {diff+half:.2f}]')
-            st.latex(r'T=\frac{'+f'{b_data.mean():.4f}-{a_data.mean():.4f}'+r'}{\sqrt{\frac{'+f'{a_data.var(ddof=1):.4f}'+r'}{'+str(len(a_data))+r'}+\frac{'+f'{b_data.var(ddof=1):.4f}'+r'}{'+str(len(b_data))+r'}}}'+f'\u2248 {t_stat:.3f}')
-            st.latex(r'\nu=\frac{(s_A^2/n_A+s_B^2/n_B)^2}{(s_A^2/n_A)^2/(n_A-1)+(s_B^2/n_B)^2/(n_B-1)}')
-            st.write(f't値 = {t_stat:.3f}　／　自由度 = {df_t:.2f}')
+            st.write('実際のデータを代入した検定統計量')
+            st.latex(rf'T=\frac{{{b_data.mean():.4f}-{a_data.mean():.4f}}}'
+                     rf'{{\sqrt{{\frac{{{a_data.var(ddof=1):.4f}}}{{{len(a_data)}}}'
+                     rf'+\frac{{{b_data.var(ddof=1):.4f}}}{{{len(b_data)}}}}}}}'
+                     rf'\approx {t_stat:.3f}')
+            st.caption('表示した数値は丸めています。検定の計算には丸める前の数値を使用しています。')
+            st.write(f't値 = {t_stat:.3f}　／　近似自由度 = {df_t:.2f}')
             st.write(f'p値 = {p_value:.4g}')
-            st.caption('p値：帰無仮説の下で、観測された検定統計量と同程度以上に極端な値が得られる確率。')
+            st.caption('p値：帰無仮説の下で、観測された検定統計量の絶対値以上の値が得られる確率（t分布による近似）。')
             if p_value < ALPHA:
                 st.success('5%水準で統計的に有意な差が認められます。')
             else:
@@ -371,7 +381,7 @@ with lock:
 if already_answered:
     st.success('回答を受け付けました。ご協力ありがとうございます。')
     st.info('以下は途中集計です。全員の回答が終わったら、更新ボタンを押してください。他の学生の回答前に結果を共有しないでください。')
-    st.button('最新の結果に更新する', key='student_refresh')
+    st.button('最新の結果に更新する／新しい実験へ', key='student_refresh')
     # クリック時も含め、毎回CSVから最新のデータを取得。
     with lock:
         df = read_data()
@@ -379,7 +389,6 @@ if already_answered:
     st.stop()
 
 # 未回答の学生にはA/Bいずれか一方だけを提示する。
-st.button('教員が文案を変更した場合はこちらを押す', key='refresh_experiment')
 show_product(st.session_state.ad_type)
 with st.form('answer_form_' + version):
     st.markdown('''<div class="question-label">QUESTION · 01</div><div class="question-title">この売り場の総菜を、どのくらい購入したいと思いますか？</div><div class="question-hint">総菜売り場の前を通りかかった場面を想像して回答してください。正解はありません。</div>''', unsafe_allow_html=True)
