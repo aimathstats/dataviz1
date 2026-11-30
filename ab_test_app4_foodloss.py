@@ -145,7 +145,7 @@ def show_scene(title, message):
     # 画像は固定。文字のみ写真の空白POPに重ねる。
     title = escape(title)
     message = escape(message)
-    st.markdown(f'''<div class="shelf"><img src="data:image/png;base64,{image_base64()}" alt="閉店前のスーパーの総菜売り場"><div class="pop-copy"><div class="pop-title">{title}</div><div class="pop-message">{message}</div><div class="pop-discount"></div></div></div>''', unsafe_allow_html=True)
+    st.markdown(f'''<div class="shelf"><img src="data:image/png;base64,{image_base64()}" alt="閉店前のスーパーの総菜売り場"><div class="pop-copy"><div class="pop-title">{title}</div><div class="pop-message">{message}</div><div class="pop-discount">対象商品 30% OFF</div></div></div>''', unsafe_allow_html=True)
 
 
 def show_product(ad_type):
@@ -229,41 +229,43 @@ def show_results(df, teacher=False):
         else:
             st.write(f'{name}群：信頼区間の計算には2件以上の回答が必要です。')
 
-    st.subheader('平均の差のt検定（小標本・等分散を仮定しない・両側）')
+    st.subheader('平均の差のt検定（小標本・等分散を仮定・両側）')
     st.latex(r'H_0:\ \mu_A=\mu_B,\qquad H_1:\ \mu_A\neq\mu_B')
-    st.write('検定統計量')
-    st.latex(r'T=\frac{\bar{X}_B-\bar{X}_A}{\sqrt{\frac{s_A^2}{n_A}+\frac{s_B^2}{n_B}}}')
-    st.caption('n は各群の標本サイズ、X̄ は標本平均、s² は不偏分散です。2群の母分散が等しいとは仮定しません。')
-    st.write('t分布の近似自由度')
-    st.latex(r'\nu=\frac{(s_A^2/n_A+s_B^2/n_B)^2}{\frac{(s_A^2/n_A)^2}{n_A-1}+\frac{(s_B^2/n_B)^2}{n_B-1}}')
-    st.latex(r'T\mid H_0\ \overset{\mathrm{approx.}}{\sim}\ t_\nu,\qquad p=2\{1-F_{t_\nu}(|t_{\mathrm{obs}}|)\}')
-    st.caption('F は近似自由度 ν のt分布の累積分布関数です。')
-    st.caption('独立2標本を前提とするt分布による近似検定です。今回の1～10点の離散データでは、小標本での近似精度に注意が必要です。')
+    st.caption('独立な2標本と共通の母分散を仮定します。n は標本サイズ、X̄ は標本平均、s² は不偏分散です。')
+    st.write('① プールされた不偏分散（教科書の式9.22）')
+    st.latex(r's_p^2=\frac{(n_A-1)s_A^2+(n_B-1)s_B^2}{n_A+n_B-2}')
+    st.write('② 検定統計量（教科書の式9.25、平均差はB−A）')
+    st.latex(r'T=\frac{\bar{X}_B-\bar{X}_A}{\sqrt{\frac{(n_A-1)s_A^2+(n_B-1)s_B^2}{n_A+n_B-2}}\sqrt{\frac{1}{n_A}+\frac{1}{n_B}}}')
+    st.write('③ 自由度とp値')
+    st.latex(r'\nu=n_A+n_B-2,\qquad T\mid H_0\sim t_\nu')
+    st.latex(r'p=2\Pr(t_\nu\geq |t_{\mathrm{obs}}|)')
+    st.caption('独立な正規母集団と等分散性の仮定の下では、帰無仮説の下で厳密にt分布に従います。今回の1～10点の離散データでは、t分布を用いた近似的な分析となります。')
     if len(a_data) >= 2 and len(b_data) >= 2:
-        va = a_data.var(ddof=1) / len(a_data)
-        vb = b_data.var(ddof=1) / len(b_data)
-        se2 = va + vb
-        if se2 > 0:
-            t_stat, p_value = ttest_ind(b_data, a_data, equal_var=False)
-            df_t = se2**2 / (va**2 / (len(a_data)-1) + vb**2 / (len(b_data)-1))
-            half = t.ppf(0.975, df_t) * np.sqrt(se2)
+        n_a, n_b = len(a_data), len(b_data)
+        s2_a, s2_b = a_data.var(ddof=1), b_data.var(ddof=1)
+        df_t = n_a + n_b - 2
+        # 2群の不偏分散を自由度で加重平均する（等分散を仮定）
+        sp2 = ((n_a - 1) * s2_a + (n_b - 1) * s2_b) / df_t
+        se2 = sp2 * (1 / n_a + 1 / n_b)
+        if np.isfinite(se2) and se2 > 0:
+            t_stat, p_value = ttest_ind(b_data, a_data, equal_var=True)
+            half = t.ppf(1 - ALPHA / 2, df_t) * np.sqrt(se2)
+            st.write('実際のデータを代入した計算')
+            st.latex(rf's_p^2=\frac{{({n_a}-1)\times {s2_a:.4f}+({n_b}-1)\times {s2_b:.4f}}}{{{n_a}+{n_b}-2}}\approx {sp2:.4f}')
+            st.latex(rf'T=\frac{{{b_data.mean():.4f}-{a_data.mean():.4f}}}{{\sqrt{{{sp2:.4f}}}\sqrt{{\frac{{1}}{{{n_a}}}+\frac{{1}}{{{n_b}}}}}}}\approx {t_stat:.3f}')
+            st.latex(rf'\nu={n_a}+{n_b}-2={df_t}')
+            st.caption('表示した数値は丸めています。検定の計算には丸める前の数値を使用しています。')
             st.write(f'平均差（B−A）= {diff:+.2f} 点')
             st.write(f'平均差の95%信頼区間：[{diff-half:.2f}, {diff+half:.2f}]')
-            st.write('実際のデータを代入した検定統計量')
-            st.latex(rf'T=\frac{{{b_data.mean():.4f}-{a_data.mean():.4f}}}'
-                     rf'{{\sqrt{{\frac{{{a_data.var(ddof=1):.4f}}}{{{len(a_data)}}}'
-                     rf'+\frac{{{b_data.var(ddof=1):.4f}}}{{{len(b_data)}}}}}}}'
-                     rf'\approx {t_stat:.3f}')
-            st.caption('表示した数値は丸めています。検定の計算には丸める前の数値を使用しています。')
-            st.write(f't値 = {t_stat:.3f}　／　近似自由度 = {df_t:.2f}')
+            st.write(f't値 = {t_stat:.3f}　／　自由度 = {df_t}')
             st.write(f'p値 = {p_value:.4g}')
-            st.caption('p値：帰無仮説の下で、観測された検定統計量の絶対値以上の値が得られる確率（t分布による近似）。')
+            st.caption('p値：帰無仮説の下で、観測された検定統計量の絶対値以上に極端な値が得られる確率（上記のt分布を使用）。')
             if p_value < ALPHA:
                 st.success('5%水準で統計的に有意な差が認められます。')
             else:
                 st.info('5%水準で有意差は認められません。差がないと証明されたわけではありません。')
         else:
-            st.warning('平均差の標準誤差が0のため、通常のt検定は計算できません。')
+            st.warning('平均差の標準誤差が0、または計算不能のため、通常のt検定は計算できません。')
     else:
         st.warning('検定には各群で2件以上の回答が必要です。')
     st.caption('この実験が識別するのは、売り場の見出し・本文を変更した施策の効果です。実際の購入率への効果とは区別します。')
