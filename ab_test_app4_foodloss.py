@@ -7,7 +7,6 @@ import uuid
 import base64
 import hashlib
 import json
-import hmac
 from html import escape
 from pathlib import Path
 from scipy.stats import ttest_ind, sem, t
@@ -273,7 +272,7 @@ def show_results(df, teacher=False):
 # ============================================================
 # 4. 教員画面（URL末尾に ?mode=teacher を追加）
 # ============================================================
-# 結果閲覧は公開。文案の編集のみパスワードが必要。
+# 結果閲覧・文案編集ともにパスワード不要。教員用URLは学生に配布しない。
 # URLを知っている人は集計と匿名の点数CSVを閲覧できます。
 # 文案変更後に以前のセッションの回答状態を引き継がない。
 if st.session_state.get('experiment_version') != version:
@@ -287,34 +286,20 @@ if mode in ('teacher', 'results'):
     st.caption('教員用画面' if teacher_view else '学生用・結果確認画面（閲覧専用）')
     if teacher_view:
         st.subheader('B案の文案を変更する')
-        # 閲覧は公開、変更操作だけをパスワードで保護する。
-        password = os.environ.get('ADMIN_PASSWORD', '')
-        if not password:
-            try:
-                password = str(st.secrets.get('ADMIN_PASSWORD', ''))
-            except Exception:
-                password = ''
-        entered = st.text_input('編集用パスワード', type='password', key='admin_password')
-        authorized = bool(password) and hmac.compare_digest(entered.encode(), password.encode())
-        if not password:
-            st.info('文案変更には Secrets または環境変数に ADMIN_PASSWORD を設定してください。結果閲覧は可能です。')
-        elif not authorized:
-            st.info('文案を編集するにはパスワードを入力してください。')
-        if authorized:
-            st.caption('保存すると新しい実験を開始します。以前の回答は別CSVに保持されます。')
-            with st.form('edit_copy_' + version):
-                new_title = st.text_input('B案の見出し（24文字以内）', value=config['title'], max_chars=24)
-                new_message = st.text_area('B案の本文（75文字以内）', value=config['message'], max_chars=75)
-                confirm = st.checkbox('新しい実験を開始する（現在の集計を切り替える）')
-                publish = st.form_submit_button('文案を保存して新しい実験を開始', type='primary')
-            if publish:
-                if not confirm or not new_title.strip() or not new_message.strip() or len(new_title.strip()) > 24 or len(new_message.strip()) > 75:
-                    st.warning('見出し・本文を入力し、確認欄にチェックしてください。')
-                else:
-                    with lock:
-                        if read_config()['version'] == version:
-                            start_experiment(' '.join(new_title.split()), ' '.join(new_message.split()))
-                    st.rerun()
+        st.caption('保存すると新しい実験を開始します。以前の回答は別CSVに保持されます。')
+        with st.form('edit_copy_' + version):
+            new_title = st.text_input('B案の見出し（24文字以内）', value=config['title'], max_chars=24)
+            new_message = st.text_area('B案の本文（75文字以内）', value=config['message'], max_chars=75)
+            confirm = st.checkbox('新しい実験を開始する（現在の集計を切り替える）')
+            publish = st.form_submit_button('文案を保存して新しい実験を開始', type='primary')
+        if publish:
+            if not confirm or not new_title.strip() or not new_message.strip() or len(new_title.strip()) > 24 or len(new_message.strip()) > 75:
+                st.warning('見出し・本文を入力し、確認欄にチェックしてください。')
+            else:
+                with lock:
+                    if read_config()['version'] == version:
+                        start_experiment(' '.join(new_title.split()), ' '.join(new_message.split()))
+                st.rerun()
         st.write('現在のB案：', config['title'])
         st.text(config['message'])
         with st.expander('現在のPOPを確認する（A案・B案）', expanded=False):
@@ -322,16 +307,15 @@ if mode in ('teacher', 'results'):
             show_scene(A_TITLE, A_MESSAGE)
             st.caption('B案')
             show_scene(config['title'], config['message'])
-        if authorized:
-            with st.expander('過去の実験CSVを取得する'):
-                archives = sorted(p for p in BASE_DIR.glob('foodloss_*.csv') if p != DATA_FILE)
-                if archives:
-                    selected = st.selectbox('過去の実験', archives, format_func=lambda p: p.name)
-                    with lock:
-                        archived = pd.read_csv(selected)[['ad_type', 'score']].sort_values(['ad_type','score'])
-                    st.download_button('過去のCSVをダウンロード', archived.to_csv(index=False).encode('utf-8-sig'), file_name=selected.name, mime='text/csv')
-                else:
-                    st.caption('過去の回答ファイルはありません。')
+        with st.expander('過去の実験CSVを取得する'):
+            archives = sorted(p for p in BASE_DIR.glob('foodloss_*.csv') if p != DATA_FILE)
+            if archives:
+                selected = st.selectbox('過去の実験', archives, format_func=lambda p: p.name)
+                with lock:
+                    archived = pd.read_csv(selected)[['ad_type', 'score']].sort_values(['ad_type','score'])
+                st.download_button('過去のCSVをダウンロード', archived.to_csv(index=False).encode('utf-8-sig'), file_name=selected.name, mime='text/csv')
+            else:
+                st.caption('過去の回答ファイルはありません。')
         st.divider()
     st.button('最新の結果に更新する', key='results_refresh')
     # Streamlitのボタン操作はスクリプト全体を再実行する。
