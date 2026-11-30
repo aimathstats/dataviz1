@@ -145,7 +145,7 @@ def show_scene(title, message):
     # 画像は固定。文字のみ写真の空白POPに重ねる。
     title = escape(title)
     message = escape(message)
-    st.markdown(f'''<div class="shelf"><img src="data:image/png;base64,{image_base64()}" alt="閉店前のスーパーの総菜売り場"><div class="pop-copy"><div class="pop-title">{title}</div><div class="pop-message">{message}</div><div class="pop-discount">対象商品 30% OFF</div></div></div>''', unsafe_allow_html=True)
+    st.markdown(f'''<div class="shelf"><img src="data:image/png;base64,{image_base64()}" alt="閉店前のスーパーの総菜売り場"><div class="pop-copy"><div class="pop-title">{title}</div><div class="pop-message">{message}</div><div class="pop-discount"></div></div></div>''', unsafe_allow_html=True)
 
 
 def show_product(ad_type):
