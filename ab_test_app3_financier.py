@@ -212,7 +212,7 @@ def show_results(df, teacher=False):
     st.caption('独立な2標本と共通の母分散を仮定します。n は標本サイズ、X̄ は標本平均、s² は不偏分散です。')
     st.write('① プールされた不偏分散')
     st.latex(r's_p^2=\frac{(n_A-1)s_A^2+(n_B-1)s_B^2}{n_A+n_B-2}')
-    st.write('② 検定統計量（教科書の式9.25、平均差はB−A）')
+    st.write('② 検定統計量（平均差はB−A）')
     st.latex(r'T=\frac{\bar{X}_B-\bar{X}_A}{\sqrt{\frac{(n_A-1)s_A^2+(n_B-1)s_B^2}{n_A+n_B-2}}\sqrt{\frac{1}{n_A}+\frac{1}{n_B}}}')
     st.write('③ 自由度とp値')
     st.latex(r'\nu=n_A+n_B-2,\qquad T\mid H_0\sim t_\nu')
