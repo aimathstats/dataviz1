@@ -5,7 +5,6 @@ import os
 import threading
 import uuid
 import base64
-import hmac
 from pathlib import Path
 from scipy.stats import ttest_ind, sem, t
 import matplotlib.pyplot as plt
@@ -131,7 +130,7 @@ def show_product(ad_type):
     st.markdown(f'''
 <div class="shop-header"><div class="brand">ATELIER BEURRE<small>焼き菓子アトリエ</small></div><div class="shop-note">オンラインストア</div></div>
 <div class="crumb">ホーム　›　焼き菓子　›　フィナンシェ</div>
-<div class="product"><img class="product-img" src="data:image/png;base64,{image_b64}" alt="バターフィナンシェ4個のイメージイラスト"><div class="details"><div class="eyebrow">FINANCIER AU BEURRE</div><h1>濃厚バターフィナンシェ</h1><div class="subtitle">4個入り</div><div class="desc">香ばしい焦がしバターとアーモンドの豊かな風味。外はさっくり、中はしっとりと焼き上げたフィナンシェです。</div><div class="social">{social}</div><div class="pricing"><div class="reference">{reference}</div><div class="price">500<small>円</small><span class="tax">税込・送料別</span></div><div class="pack">内容量：4個　／　個包装</div></div></div></div>
+<div class="product"><img class="product-img" src="data:image/png;base64,{image_b64}" alt="バターフィナンシェ4個の商品イメージ"><div class="details"><div class="eyebrow">FINANCIER AU BEURRE</div><h1>濃厚バターフィナンシェ</h1><div class="subtitle">4個入り</div><div class="desc">香ばしい焦がしバターとアーモンドの豊かな風味。外はさっくり、中はしっとりと焼き上げたフィナンシェです。</div><div class="social">{social}</div><div class="pricing"><div class="reference">{reference}</div><div class="price">500<small>円</small><span class="tax">税込・送料別</span></div><div class="pack">内容量：4個　／　個包装</div></div></div></div>
 ''', unsafe_allow_html=True)
 
 
@@ -233,12 +232,13 @@ def show_results(df, teacher=False):
         st.warning('検定には各群で2件以上の回答が必要です。')
     st.caption('この実験が識別するのは、アンカリングと社会的証明を組み合わせた施策の効果です。実際の購入率への効果とは区別します。')
 
-    # 個別回答とCSVは教員のみ。技術的な匿名IDは表示・配布しない。
+    # 教員用URLは閲覧専用・公開。匿名IDと回答時刻は表示・配布しない。
     if teacher:
         st.divider()
         st.subheader('これまでに記録された全データ')
-        public_df = df[['ad_type', 'score', 'timestamp']]
-        st.dataframe(public_df.sort_values('timestamp', ascending=False).reset_index(drop=True), use_container_width=True)
+        # 回答順も公開しないよう、群・点数で並べ替える。
+        public_df = df[['ad_type', 'score']].sort_values(['ad_type', 'score']).reset_index(drop=True)
+        st.dataframe(public_df, use_container_width=True)
         st.download_button('CSVダウンロード（R分析用）', public_df.to_csv(index=False).encode('utf-8-sig'),
                            file_name='financier_ab_results.csv', mime='text/csv')
 
@@ -246,54 +246,36 @@ def show_results(df, teacher=False):
 # ============================================================
 # 4. 教員画面（URL末尾に ?mode=teacher を追加）
 # ============================================================
-if st.query_params.get('mode') == 'teacher':
-    admin_password = os.environ.get('ADMIN_PASSWORD', '')
-    if not admin_password:
-        try:
-            admin_password = str(st.secrets.get('ADMIN_PASSWORD', ''))
-        except FileNotFoundError:
-            pass
-    if not admin_password:
-        st.error('教員用パスワード ADMIN_PASSWORD を環境変数または Streamlit Secrets に設定してください。')
-        st.stop()
-    if not st.session_state.get('teacher_authenticated', False):
-        with st.form('admin_login'):
-            password = st.text_input('教員用パスワード', type='password')
-            login = st.form_submit_button('ログイン')
-        if login:
-            if hmac.compare_digest(password.encode(), admin_password.encode()):
-                st.session_state.teacher_authenticated = True
-                st.rerun()
-            else:
-                st.error('パスワードが違います。')
-        st.stop()
-
-    st.title('教員用・実験管理')
-    st.caption('回答受付中は人数だけを確認でき、終了後に検定結果を公開します。')
+# 閲覧専用の結果画面。パスワードや終了操作は不要。
+# URLを知っている人は集計と匿名の点数CSVを閲覧できます。
+mode = st.query_params.get('mode')
+if mode in ('teacher', 'results'):
+    teacher_view = mode == 'teacher'
+    st.caption('教員用・結果確認画面（閲覧専用）' if teacher_view else '学生用・結果確認画面（閲覧専用）')
+    st.button('最新の結果に更新する', key='results_refresh')
+    # Streamlitのボタン操作はスクリプト全体を再実行する。
+    # ボタンの後で毎回CSVを読み直す（データをキャッシュしない）。
     with lock:
         df = read_data()
         closed = CLOSED_FILE.exists()
-    st.metric('回答数', f'{len(df)} / {N_STUDENTS}（予定）')
-    st.button('回答数を更新する')
-    if not closed:
-        confirm = st.checkbox('回答受付を終了し、結果を公開する')
-        if st.button('実験を終了する', type='primary', disabled=not confirm):
-            with lock:
-                CLOSED_FILE.touch()
-            st.rerun()
-        st.info('受付中：学生には検定結果を表示していません。')
+    if closed:
+        st.info('回答受付は終了しています。')
     else:
-        st.success('受付終了・結果公開中')
-        show_results(df, teacher=True)
+        st.info('回答受付中：以下は途中集計です。全員の回答後に更新してください。')
+    st.caption(f'予定人数：{N_STUDENTS}名')
+    show_results(df, teacher=teacher_view)
     st.stop()
 
 
 # ============================================================
 # 5. 学生画面：ランダム割付 → 商品表示 → 回答記録
 # ============================================================
+# 旧版で受付終了済みの場合も、結果は必ず閲覧できる。
 if CLOSED_FILE.exists():
+    st.button('最新の結果に更新する', key='closed_refresh')
     with lock:
         df = read_data()
+    st.info('回答受付は終了しています。')
     show_results(df)
     st.stop()
 
@@ -317,34 +299,37 @@ if 'ad_type' not in st.session_state:
         st.session_state.ad_type = random.choice(['A', 'B'])
         st.session_state.response_id = uuid.uuid4().hex
 
-# A群・B群の名称は学生に見せない
-show_product(st.session_state.ad_type)
-
-# 番号方式では、再接続しても同じ番号の二重回答を防ぐ
+# CSVを確認してから商品を表示する。回答済みなら商品ページを再描画しない。
 with lock:
     already_answered = st.session_state.response_id in read_data()['response_id'].values
 
-if st.session_state.get('answered', False) or already_answered:
+if already_answered:
     st.success('回答を受け付けました。ご協力ありがとうございます。')
-    st.write('教員の案内があるまでお待ちください。')
-    st.button('結果公開を確認する')
-else:
-    with st.form('answer_form'):
-        st.markdown('''<div class="question-label">QUESTION · 01</div><div class="question-title">この商品を、どのくらい購入したいと思いますか？</div><div class="question-hint">もしこの商品をオンラインストアで見かけたら、という想定で回答してください。正解はありません。</div>''', unsafe_allow_html=True)
-        score = st.radio('購入意欲（1～10点）', options=list(range(1, 11)),
-                         index=None, horizontal=True, label_visibility='collapsed')
-        st.markdown('<div class="scale-ends"><span>1：まったく買いたくない</span><span>10：とても買いたい</span></div>', unsafe_allow_html=True)
-        submitted = st.form_submit_button('回答を送信する', type='primary')
-    if submitted:
-        if score is None:
-            st.warning('1～10のいずれかを選択してください。')
-        else:
-            result = save_response(st.session_state.response_id, st.session_state.ad_type, score)
-            if result in ('saved', 'duplicate'):
-                st.session_state.answered = True
-                st.rerun()
-            else:
-                st.warning('回答受付は終了しました。')
-                st.rerun()
+    st.info('以下は途中集計です。全員の回答が終わったら、更新ボタンを押してください。他の学生の回答前に結果を共有しないでください。')
+    st.button('最新の結果に更新する', key='student_refresh')
+    # クリック時も含め、毎回CSVから最新のデータを取得。
+    with lock:
+        df = read_data()
+    show_results(df)
+    st.stop()
+
+# 未回答の学生にはA/Bいずれか一方だけを提示する。
+show_product(st.session_state.ad_type)
+with st.form('answer_form'):
+    st.markdown('''<div class="question-label">QUESTION · 01</div><div class="question-title">この商品を、どのくらい購入したいと思いますか？</div><div class="question-hint">もしこの商品をオンラインストアで見かけたら、という想定で回答してください。正解はありません。</div>''', unsafe_allow_html=True)
+    score = st.radio('購入意欲（1～10点）', options=list(range(1, 11)),
+                     index=None, horizontal=True, label_visibility='collapsed')
+    st.markdown('<div class="scale-ends"><span>1：まったく買いたくない</span><span>10：とても買いたい</span></div>', unsafe_allow_html=True)
+    submitted = st.form_submit_button('回答を送信する', type='primary')
+if submitted:
+    if score is None:
+        st.warning('1～10のいずれかを選択してください。')
+    else:
+        result = save_response(st.session_state.response_id, st.session_state.ad_type, score)
+        if result in ('saved', 'duplicate'):
+            # 次の実行ではCSVの回答済み判定が真になり、結果画面へ移る。
+            st.rerun()
+        elif result == 'closed':
+            st.rerun()
 
 st.caption('授業用の架空の商品ページです。実際の注文・決済は行われません。氏名・学籍番号は取得しません。')
